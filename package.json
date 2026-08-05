@@ -1,0 +1,32 @@
+{
+  "name": "qqqb-bsc-opportunity-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.9.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "analyze:tx": "tsx src/cli/analyze-transaction.ts",
+    "monitor": "tsx src/cli/monitor.ts",
+    "scan:historical": "tsx src/cli/scan-historical.ts",
+    "simulate": "tsx src/cli/simulate.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "dependencies": {
+    "dotenv": "17.2.1",
+    "viem": "2.33.3",
+    "zod": "4.0.14"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.32.0",
+    "@types/node": "24.1.0",
+    "eslint": "9.32.0",
+    "tsx": "4.20.3",
+    "typescript": "5.9.2",
+    "typescript-eslint": "8.38.0",
+    "vitest": "3.2.4"
+  }
+}

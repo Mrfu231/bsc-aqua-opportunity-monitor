@@ -1,0 +1,82 @@
+# BSC Aqua 多代币价差研究与只读监控
+
+这是一个独立的、默认不可交易的 TypeScript/viem 项目。它用原始 BSC JSON-RPC 还原交易、发现 Aqua/SwapVM 策略、交叉读取状态、评估机会并以完全相同的 calldata 做 `eth_call`。核心路径不依赖 1inch API。
+
+当前监控范围为 5 个目标资产 `1INCH / QQQB / GOOGLon / TSLAon / NVDAon`，并常驻 `USDT / USDC` 两个报价锚点；同时监听 BSC 旧版与生产版 Aqua/SwapVM。每个新策略分别输出 `directExecutable`（钱包直接调用）与 `resolverExecutable`（已配置 1inch resolver 路由）判定。resolver 列表通过 `RESOLVER_ADDRESSES` 配置，门槛余额必须至少两个 RPC 返回一致才会判定为可执行。
+
+## 结论先行
+
+用户描述的“约 100 USDT 买入、1inch 显示约 111 USDT 卖出”**没有链上成交证据，且不能作为利润**：
+
+- 用户给出的交易 `0xa07d…b195` 是同一账户创建的 **1INCH/USDT** Aqua 策略，不含 QQQB。
+- 真正买入交易 `0xbc0f…2eba` 的净变化是 `-100 USDT`、`+0.145515987257200499 QQQB`，另付 `0.000022190675844774 BNB` Gas。
+- 随后的 QQQB 策略 `0x1b0b…c2a4` 是该用户自己作为 maker 提供的 QQQB/USDT 虚拟流动性；`ship` 不转走本金。
+- 策略要求 `tx.origin` 持有 `0x26ff…a468` NFT。目标用户在策略创建区块和当前余额都为 0，因此普通直接调用会回滚。
+- 门槛 NFT 持有者视角的历史 `quote` 经两个 RPC 一致返回 **91.693358332666208661 USDT**，不是 111；这仍只是静态报价，不是成交。
+- 策略于区块 `113990456` 被 `dock`，当前四 RPC 一致显示虚拟余额为 0、`tokensCount=255`、授权为 0；相同 `swap` calldata 在四个 RPC 全部回滚。
+- 当前净利润机会：**不存在**。
+
+完整证据见 [历史交易分析](research/HISTORICAL_TX_ANALYSIS.md) 和 [复制可行性](research/REPLICATION_FEASIBILITY.md)。
+
+## 环境与安装
+
+要求 Node.js 22+、pnpm 11+。
+
+```bash
+pnpm install
+copy .env.example .env
+```
+
+`.env.example` 已配置四个公开只读端点的示例。BNB Chain 官方端点禁用 `eth_getLogs`，所以日志监听需要第三方端点；关键当前状态仍要求至少两个成功且一致的 RPC 结果。
+
+## 命令
+
+```bash
+# 保存 transaction、receipt、block、logs、calldata、代码、trace 尝试和解码报告
+pnpm analyze:tx --tx 0xa07ded7478462dbd197b723d058158c00d52591e33734967fcf5ba23bee2b195
+
+# 连续监听；验收或巡检可加 --once --from-block latest
+pnpm monitor
+
+# 默认扫描 QQQB 策略创建至撤销区间，也可指定边界
+pnpm scan:historical
+pnpm scan:historical --from-block 113385825 --to-block 113385825
+
+# 用目标账户作为 from，对准备执行的完全相同 swap calldata 做多 RPC eth_call
+pnpm simulate --opportunity historical-qqqb-self-liquidity
+
+pnpm typecheck
+pnpm lint
+pnpm test
+```
+
+公开 RPC 常限制历史状态和日志范围。默认扫描器按小块前进、保存 checkpoint；生产环境应使用两个付费 archive/WebSocket 节点替换示例端点。
+
+## 输出
+
+运行数据保存在 `data/`（已 gitignore）：
+
+- `raw/<tx>/`: 原始交易、receipt、block、日志、代码、trace 尝试、结构化分析；
+- `strategies.jsonl` / `historical-strategies.jsonl`: 策略生命周期、部署版本、资产符号和门槛代币；
+- `execution-access.jsonl`: 钱包直连与 resolver 路由的多 RPC 可执行性快照；
+- `opportunities.jsonl`: 候选、成本、深度、限制、模拟状态和失效原因；
+- `simulations.jsonl`: 完全相同 calldata 的逐 RPC 成功或 revert；
+- `checkpoint.json`: 已确认块高与块哈希，用于重组检测；
+- `research-state.json`: 当前与撤单前状态探针。
+
+## 安全边界
+
+- `EXECUTION_ENABLED=false` 是第一道锁；执行守卫还要求显式 `--confirm-live`、本地私钥、最新状态、成功重模拟、余额/授权、独占 nonce、Gas/输入/利润阈值全部通过。
+- 本研究版本**没有广播器**。即使修改环境变量，也不会签名、approve 或发送交易。
+- 私钥只允许位于本项目本地 `.env`；不会写入代码、测试、日志或 JSONL。
+- 不读取、不复制其他 LP 项目的 `.env`。
+
+架构和运行语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 权威参考
+
+- [1inch Aqua 官方仓库](https://github.com/1inch/aqua)
+- [1inch SwapVM 官方仓库](https://github.com/1inch/swap-vm)
+- [BNB Chain JSON-RPC 端点说明](https://docs.bnbchain.org/bnb-smart-chain/developers/json_rpc/json-rpc-endpoint/)
+- [EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)
+- [Chainlink BNB/USD feed](https://data.chain.link/bsc/mainnet/crypto-usd/bnb-usd)
