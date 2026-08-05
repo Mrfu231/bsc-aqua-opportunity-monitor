@@ -4,12 +4,17 @@
 
 ```mermaid
 flowchart LR
-    RPC["BSC RPC pool"] --> EM["Aqua event monitor"]
+    RPC["BSC RPC pool"] --> CI["Canonical bytecode integrity"]
+    RPC --> EM["Aqua event monitor"]
     RPC --> SR["State reader"]
-    EM --> DS["JSONL + checkpoint"]
+    CI --> DS["JSONL + checkpoint"]
+    EM --> DS
     EM --> OD["Deployed-order decoder"]
-    OD --> EV["Opportunity evaluator"]
-    SR --> EV
+    OD --> QG["Same-block quote grid"]
+    SR --> QG
+    QG --> DS
+    QG --> EV["Independent cycle evaluator"]
+    EXT["External quote adapter"] --> EV
     EV --> SIM["Identical-calldata eth_call"]
     SIM --> DS
     SIM --> GUARD["Execution guard"]
@@ -53,7 +58,8 @@ BNB Chain 官方说明公共主网端点禁用 `eth_getLogs`，所以示例同�
 `src/aqua-scanner.ts`：
 
 - 按块分段抓取 Aqua Shipped/Docked/Pushed/Pulled；
-- 在同一 chunk 内按 strategy hash 关联 Shipped 与初始 Pushed，从而识别 QQQB/USDT；
+- 在同一 chunk 内按 strategy hash 关联 Shipped 与初始 Pushed，从而识别 5 个目标代币与 USDT/USDC 锚点组合；
+- 只接受官方 canonical Aqua/SwapVM 地址，并在安全区块校验两份运行时代码 hash；
 - 保存 `blockNumber/blockHash/logIndex/confirmations/removed`；
 - checkpoint 保存已处理块哈希；恢复时哈希不匹配则回退 `confirmations+1` 块；
 - RPC 断线时下一端点接管。
@@ -71,9 +77,15 @@ BNB Chain 官方说明公共主网端点禁用 `eth_getLogs`，所以示例同�
 
 `tokensCount=255` 被解释为 docked，`safeBalances` 回滚则 active=false。代理监控应对 QQQB beacon 的 `implementation()`、SwapVM/Aqua code hash 和 7702 delegation target 建立基线。
 
+### 主动报价与闭环评估
+
+`src/cli/quote-active.ts` 在单个安全区块为每个 active 目标/锚点策略运行 25/50/100 美元双向 Aqua `eth_call`。调用来源必须通过 `ExecutionAccessProbe`：钱包满足门槛时用钱包地址，否则仅可用已经验证持有门槛代币的 resolver。Aqua 双向结果只写入诊断文件，绝不视为两条独立流动性。
+
+`src/quote-engine.ts` 定义外部报价适配器边界，并要求利润闭环恰好包含一条 Aqua 腿和一条排除 Aqua 的外部腿。两腿必须同块、固定块高、金额首尾严格衔接、可执行且成本完整；否则输出明确失效原因。外部 provider 尚未绑定，所以当前不会产生真实套利告警。
+
 ### Opportunity evaluator
 
-`src/evaluator.ts` 输出时间、块、路径、输入、预期输出、gross、Gas、protocol fee、net、depth、taker restriction、simulation 和失效原因。以下任一项都会拒绝：
+`src/evaluator.ts` 保留历史研究机会的输出：时间、块、路径、输入、预期输出、gross、Gas、protocol fee、net、depth、taker restriction、simulation 和失效原因。以下任一项都会拒绝：
 
 - inactive；
 - 两 RPC 相同调用未成功；
@@ -110,4 +122,5 @@ JSONL 只 append，便于审计；checkpoint 用临时文件加原子 rename。B
 - 免费 BSC 节点的 archive/trace/log range 能力不一致；当前结论把每个失败保留为 observation，而不是忽略。
 - 没有 1inch UI 的原始 111 quote response，无法还原该 UI route。
 - 没有成功 swap 哈希；静态 quote 不能替代 transfer-level 成交证明。
+- 外部独立报价 adapter 尚未绑定；Aqua 双向诊断不能替代跨流动性源的闭环报价。
 - 当前项目不会主动 approve、部署或广播。

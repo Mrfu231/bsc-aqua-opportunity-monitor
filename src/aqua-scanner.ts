@@ -1,5 +1,4 @@
 import { decodeAbiParameters, getAddress, keccak256, toEventSelector, toHex, type Address, type Hash, type Hex } from "viem";
-import { decodeAquaOrder } from "./aqua.js";
 import { dockedEvent, pulledEvent, pushedEvent, shippedEvent } from "./contracts.js";
 import { ANCHOR_TOKENS, AQUA_DEPLOYMENTS, TARGET_TOKENS, type AquaDeployment } from "./constants.js";
 import { decodeDeployedOrder } from "./deployed-order.js";
@@ -69,10 +68,8 @@ function matchingDeployment(deployments: readonly AquaDeployment[], aqua: Addres
     && deployment.swapVm.toLowerCase() === app.toLowerCase());
 }
 
-function decodeOrder(deployment: AquaDeployment, strategy: Hex): DecodedOrder {
-  return deployment.orderEncoding === "program-only"
-    ? decodeDeployedOrder(strategy)
-    : decodeAquaOrder(strategy);
+function decodeOrder(strategy: Hex): DecodedOrder {
+  return decodeDeployedOrder(strategy);
 }
 
 async function blockHeader(rpc: RpcPool, block: bigint): Promise<RpcBlockHeader> {
@@ -137,7 +134,7 @@ export class AquaScanner {
               app: getAddress(app),
               strategyHash,
               strategy,
-              order: decodeOrder(deployment, strategy),
+              order: decodeOrder(strategy),
               tokens: [],
               amounts: [],
             });
@@ -157,10 +154,8 @@ export class AquaScanner {
       for (const ship of pending.values()) {
         const tokens = ship.tokens.length >= 2 ? ship.tokens : [ship.order.tokenA, ship.order.tokenB];
         if (!isMonitoredPair(tokens)) continue;
-        if (ship.deployment.orderEncoding === "program-only") {
-          ship.order.tokenA = tokens[0]!;
-          ship.order.tokenB = tokens[1]!;
-        }
+        ship.order.tokenA = tokens[0]!;
+        ship.order.tokenB = tokens[1]!;
         const key = lifecycleKey(ship.log.address, ship.strategyHash);
         knownTargetHashes.add(key);
         const gateToken = requiredOriginToken(ship.order);
@@ -244,17 +239,50 @@ export class AquaScanner {
     return records;
   }
 
-  public async activeStrategies(): Promise<Array<Pick<StrategyRecord, "id" | "strategyHash" | "order">>> {
-    const historicalRecords = await readJsonl<StrategyRecord>(this.recordsPath);
-    const active = new Map<string, Pick<StrategyRecord, "id" | "strategyHash" | "order">>();
-    for (const record of historicalRecords) {
-      const aqua = record.aqua ?? this.deployments[0]?.aqua;
+  public async activeStrategyRecords(): Promise<StrategyRecord[]> {
+    type StoredRecord = Omit<StrategyRecord, "blockNumber" | "initialAmounts" | "order" | "deployment"> & {
+      blockNumber: bigint | string;
+      initialAmounts?: Array<bigint | string>;
+      order?: Omit<DecodedOrder, "traits"> & { traits: bigint | string };
+      deployment?: StrategyRecord["deployment"] | "legacy-bsc" | "production";
+    };
+
+    const historicalRecords = await readJsonl<StoredRecord>(this.recordsPath);
+    const active = new Map<string, StrategyRecord>();
+    for (const stored of historicalRecords) {
+      const aqua = stored.aqua ?? this.deployments[0]?.aqua;
       if (aqua === undefined) continue;
+      const deployment = matchingDeployment(this.deployments, aqua, stored.app);
+      if (deployment === undefined) continue;
+      const {
+        blockNumber: storedBlockNumber,
+        initialAmounts: storedInitialAmounts,
+        order: storedOrder,
+        deployment: storedDeployment,
+        ...baseRecord
+      } = stored;
+      void storedDeployment;
+      const record: StrategyRecord = {
+        ...baseRecord,
+        blockNumber: BigInt(storedBlockNumber),
+        deployment: deployment.name,
+        aqua: deployment.aqua,
+        ...(storedInitialAmounts === undefined ? {} : { initialAmounts: storedInitialAmounts.map((amount) => BigInt(amount)) }),
+        ...(storedOrder === undefined ? {} : { order: { ...storedOrder, traits: BigInt(storedOrder.traits) } }),
+      };
       const key = lifecycleKey(aqua, record.strategyHash);
       if (record.status === "active") active.set(key, record);
       if (record.status === "docked" || record.status === "removed") active.delete(key);
     }
     return [...active.values()];
+  }
+
+  public async activeStrategies(): Promise<Array<Pick<StrategyRecord, "id" | "strategyHash" | "order">>> {
+    return (await this.activeStrategyRecords()).map((record) => ({
+      id: record.id,
+      strategyHash: record.strategyHash,
+      ...(record.order === undefined ? {} : { order: record.order }),
+    }));
   }
 
   public async safeHead(confirmations: number): Promise<bigint> {

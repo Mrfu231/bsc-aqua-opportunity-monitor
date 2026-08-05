@@ -22,10 +22,12 @@ export interface TokenDefinition {
 }
 
 export interface AquaDeployment {
-  name: "legacy-bsc" | "production";
+  name: "canonical";
   aqua: Address;
   swapVm: Address;
-  orderEncoding: "program-only" | "tokens-and-program";
+  orderEncoding: "program-only";
+  aquaCodeHash: Hash;
+  swapVmCodeHash: Hash;
 }
 
 // The five targets are based on observed BSC Aqua Ship activity. Stablecoins
@@ -45,16 +47,12 @@ export const ANCHOR_TOKENS = [
 
 export const AQUA_DEPLOYMENTS = [
   {
-    name: "legacy-bsc",
+    name: "canonical",
     aqua: ADDRESSES.aqua,
     swapVm: ADDRESSES.swapVm,
     orderEncoding: "program-only",
-  },
-  {
-    name: "production",
-    aqua: "0x499943e74fb0ce105688beee8ef2abec5d936d31" as Address,
-    swapVm: "0x8fdd04dbf6111437b44bbca99c28882434e0958f" as Address,
-    orderEncoding: "tokens-and-program",
+    aquaCodeHash: "0x720bc02d220db318164dc3bade86eec1f3655bdc00fc1174de7d816a95c341f8" as Hash,
+    swapVmCodeHash: "0x1d0fee80375eefa84811dd8231b159e97e4925e3e7a35cd227eb0279d54d3754" as Hash,
   },
 ] as const satisfies readonly AquaDeployment[];
 
