@@ -29,7 +29,7 @@
 - 两腿 calldata 均可执行，Gas 与协议费都有可验证的美元成本；
 - 输入不超过 100 美元，净利润至少 3 美元，毛收益率至少 100 bps。
 
-当前版本已实现这套严格的闭环评估接口，但尚未绑定需要 API key 或自建 Smart Router 的外部报价源，因此不会把任何 Aqua 往返结果写成套利机会或利润告警。
+当前版本已接入 PancakeSwap Smart Router 的链上 V2/V3 池作为第一外部报价源。所有 Pancake `eth_call` 被强制锁到同一块，且至少两个独立 RPC 必须对区块哈希、输出、路由、calldata、Gas 与 BNB/USD 成本证据完全一致；路由证据不得包含 Aqua。它会生成 `cycle-candidates.jsonl`，但在两腿原子执行模拟完成前统一标记 `simulation=not-run`、`broadcastReady=false`，不会成为利润告警。
 
 ## 环境与安装
 
@@ -54,6 +54,9 @@ pnpm monitor
 # 对已发现的 active 策略运行同块、三档、双向 Aqua 只读报价
 pnpm quote:active
 
+# 验证两个 RPC 对同块 25 USDT→1INCH Pancake 报价是否完全一致
+pnpm probe:pancake
+
 # 默认扫描 QQQB 策略创建至撤销区间，也可指定边界
 pnpm scan:historical
 pnpm scan:historical --from-block 113385825 --to-block 113385825
@@ -77,6 +80,7 @@ pnpm test
 - `deployment-integrity.jsonl`: canonical Aqua/SwapVM 的同块代码大小、hash 与逐 RPC observation；
 - `execution-access.jsonl`: 钱包直连与 resolver 路由的多 RPC 可执行性快照；
 - `aqua-quote-grid.jsonl`: active 策略的三档双向 Aqua 诊断报价（明确不是独立套利）；
+- `cycle-candidates.jsonl`: Aqua/Pancake 独立闭环候选；原子模拟前禁止广播；
 - `quote-errors.jsonl` / `quote-runs.jsonl`: 不可报价原因与每轮汇总；
 - `opportunities.jsonl`: 候选、成本、深度、限制、模拟状态和失效原因；
 - `simulations.jsonl`: 完全相同 calldata 的逐 RPC 成功或 revert；
@@ -91,6 +95,8 @@ pnpm test
 - 不读取、不复制其他 LP 项目的 `.env`。
 
 架构和运行语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+生产连续监控需要服务器，但初期只需靠近低延迟双 RPC 的小型 Linux VPS，不需要自建 BSC 节点。当前 5 个确认块属于研究通道，真正竞速还需新增按新区块触发的快速通道与原子执行模拟。规格、上线门槛和监控指标见 [服务器策略](docs/DEPLOYMENT.md)。
 
 ## 权威参考
 

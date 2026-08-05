@@ -12,7 +12,7 @@ function orderWithGate(): DecodedOrder {
     traits: 0n,
     tokenA: ADDRESSES.qqqb,
     tokenB: ADDRESSES.usdt,
-    program: "0x" as Hex,
+    program: "0x",
     aquaBacked: true,
     hasHooks: false,
     instructions: [{

@@ -35,14 +35,14 @@ export interface AquaDeployment {
 export const TARGET_TOKENS = [
   { symbol: "1INCH", address: ADDRESSES.oneInch },
   { symbol: "QQQB", address: ADDRESSES.qqqb },
-  { symbol: "GOOGLon", address: "0x091fc7778e6932d4009b087b191d1ee3bac5729a" as Address },
-  { symbol: "TSLAon", address: "0x2494b603319d4d9f9715c9f4496d9e0364b59d93" as Address },
-  { symbol: "NVDAon", address: "0xa9ee28c80f960b889dfbd1902055218cba016f75" as Address },
+  { symbol: "GOOGLon", address: "0x091fc7778e6932d4009b087b191d1ee3bac5729a" },
+  { symbol: "TSLAon", address: "0x2494b603319d4d9f9715c9f4496d9e0364b59d93" },
+  { symbol: "NVDAon", address: "0xa9ee28c80f960b889dfbd1902055218cba016f75" },
 ] as const satisfies readonly TokenDefinition[];
 
 export const ANCHOR_TOKENS = [
   { symbol: "USDT", address: ADDRESSES.usdt },
-  { symbol: "USDC", address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" as Address },
+  { symbol: "USDC", address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" },
 ] as const satisfies readonly TokenDefinition[];
 
 export const AQUA_DEPLOYMENTS = [
@@ -51,8 +51,8 @@ export const AQUA_DEPLOYMENTS = [
     aqua: ADDRESSES.aqua,
     swapVm: ADDRESSES.swapVm,
     orderEncoding: "program-only",
-    aquaCodeHash: "0x720bc02d220db318164dc3bade86eec1f3655bdc00fc1174de7d816a95c341f8" as Hash,
-    swapVmCodeHash: "0x1d0fee80375eefa84811dd8231b159e97e4925e3e7a35cd227eb0279d54d3754" as Hash,
+    aquaCodeHash: "0x720bc02d220db318164dc3bade86eec1f3655bdc00fc1174de7d816a95c341f8",
+    swapVmCodeHash: "0x1d0fee80375eefa84811dd8231b159e97e4925e3e7a35cd227eb0279d54d3754",
   },
 ] as const satisfies readonly AquaDeployment[];
 

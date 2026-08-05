@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.9.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "analyze:tx": "tsx src/cli/analyze-transaction.ts",
     "monitor": "tsx src/cli/monitor.ts",
+    "probe:pancake": "tsx src/cli/probe-pancake.ts",
     "quote:active": "tsx src/cli/quote-active.ts",
     "scan:historical": "tsx src/cli/scan-historical.ts",
     "simulate": "tsx src/cli/simulate.ts",
@@ -17,8 +20,10 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test"
   },
   "dependencies": {
+    "@pancakeswap/sdk": "5.9.0",
+    "@pancakeswap/smart-router": "7.6.1",
     "dotenv": "17.2.1",
-    "viem": "2.33.3",
+    "viem": "2.37.13",
     "zod": "4.0.14"
   },
   "devDependencies": {
@@ -27,7 +32,7 @@
     "eslint": "9.32.0",
     "tsx": "4.20.3",
     "typescript": "5.9.2",
-    "typescript-eslint": "8.38.0",
+    "typescript-eslint": "8.66.0",
     "vitest": "3.2.4"
   }
 }

@@ -2,6 +2,30 @@ import { formatUnits, type Address, type Hash, type Hex } from "viem";
 
 export type QuoteVenue = "aqua" | "external";
 export type CycleDirection = "external-to-aqua" | "aqua-to-external";
+export type QuoteSimulation = "not-run" | "success" | "reverted" | "rpc-disagreement";
+export type QuoteCalldataPurpose = "quote" | "execution";
+
+export interface QuoteRpcObservation {
+  endpoint: string;
+  ok: boolean;
+  amountOut?: string;
+  routeFingerprint?: string;
+  blockHash?: Hex;
+  calldataHash?: Hex;
+  target?: Address;
+  gasEstimate?: string;
+  nativeTokenUsd?: number;
+  error?: string;
+}
+
+export interface QuoteEvidence {
+  liquiditySources: string[];
+  routeFingerprint?: string;
+  gasEstimate?: string;
+  gasPriceWei?: string;
+  nativeTokenUsd?: number;
+  observations?: QuoteRpcObservation[];
+}
 
 export interface QuoteLeg {
   id: string;
@@ -14,11 +38,16 @@ export interface QuoteLeg {
   amountIn: bigint;
   amountOut: bigint;
   executable: boolean;
+  simulation: QuoteSimulation;
   gasUsd?: number;
   protocolFeeUsd?: number;
   containsAquaLiquidity: boolean;
+  independenceVerified: boolean;
+  liquiditySources: string[];
   invalidReasons: string[];
+  evidence?: QuoteEvidence;
   calldata?: Hex;
+  calldataPurpose: QuoteCalldataPurpose;
   target?: Address;
   strategyHash?: Hash;
 }
@@ -79,8 +108,24 @@ export function evaluateQuoteCycle(input: CycleEvaluationInput): CycleEvaluation
   if (input.firstLeg.blockNumber !== input.secondLeg.blockNumber) invalidReasons.push("quote legs were not evaluated at the same block");
   if (!legs.every((leg) => leg.fixedBlock)) invalidReasons.push("at least one quote is not pinned to the evaluation block");
   if (!legs.every((leg) => leg.executable)) invalidReasons.push("at least one quote leg is not executable");
+  if (!legs.every((leg) => leg.calldataPurpose === "execution" && leg.calldata !== undefined && leg.target !== undefined)) {
+    invalidReasons.push("at least one quote leg lacks executable transaction calldata");
+  }
+  if (!legs.every((leg) => leg.simulation === "success")) {
+    invalidReasons.push("at least one quote leg lacks a successful execution simulation");
+  }
   if (legs.filter((leg) => leg.venue === "aqua").length !== 1 || legs.filter((leg) => leg.venue === "external").length !== 1) {
     invalidReasons.push("a cycle must contain exactly one Aqua leg and one external leg");
+  }
+  const expectedVenues: [QuoteVenue, QuoteVenue] = input.direction === "external-to-aqua"
+    ? ["external", "aqua"]
+    : ["aqua", "external"];
+  if (input.firstLeg.venue !== expectedVenues[0] || input.secondLeg.venue !== expectedVenues[1]) {
+    invalidReasons.push("quote leg order does not match the declared cycle direction");
+  }
+  if (legs.some((leg) => leg.liquiditySources.length === 0)) invalidReasons.push("at least one quote leg has no liquidity-source evidence");
+  if (legs.some((leg) => leg.venue === "external" && !leg.independenceVerified)) {
+    invalidReasons.push("external route independence is not verified");
   }
   if (legs.some((leg) => leg.venue === "external" && leg.containsAquaLiquidity)) {
     invalidReasons.push("external route reuses Aqua liquidity and is not an independent arbitrage leg");

@@ -17,10 +17,16 @@ function leg(overrides: Partial<QuoteLeg> = {}): QuoteLeg {
     amountIn: parseUnits("100", 18),
     amountOut: parseUnits("10", 18),
     executable: true,
+    simulation: "success",
     gasUsd: 0.2,
     protocolFeeUsd: 0.1,
     containsAquaLiquidity: false,
+    independenceVerified: true,
+    liquiditySources: ["INDEPENDENT_ROUTER"],
     invalidReasons: [],
+    calldata: "0x1234",
+    calldataPurpose: "execution",
+    target,
     ...overrides,
   };
 }

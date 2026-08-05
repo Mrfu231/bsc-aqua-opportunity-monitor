@@ -15,6 +15,8 @@ import { erc20Abi } from "../contracts.js";
 import { verifyCanonicalDeployment } from "../deployment-integrity.js";
 import { ExecutionAccessProbe } from "../execution-access.js";
 import { errorMessage, stringify } from "../json.js";
+import { PancakeSmartRouterProvider } from "../pancake-quote-provider.js";
+import { evaluateQuoteCycle } from "../quote-engine.js";
 import { RpcPool } from "../rpc.js";
 import { appendJsonl } from "../store.js";
 import type { ExecutionAccessSnapshot, StrategyRecord } from "../types.js";
@@ -32,7 +34,9 @@ interface QuoteRunSummary {
   attemptedNotionals: number;
   successfulNotionals: number;
   failedNotionals: number;
-  diagnosticOnly: true;
+  cycleCandidates: number;
+  validCycles: number;
+  candidateOnly: true;
   executionEnabled: false;
 }
 
@@ -79,6 +83,11 @@ function matchingDefinitions(
 const config = loadConfig();
 const rpc = new RpcPool(config.rpcUrls);
 const scanner = new AquaScanner(rpc);
+const pancake = new PancakeSmartRouterProvider({
+  endpoints: config.rpcUrls,
+  recipient: config.walletAddress,
+  maxGasGwei: config.maxGasGwei,
+});
 const blockNumber = await scanner.safeHead(config.confirmations);
 const deploymentIntegrity = await verifyCanonicalDeployment(rpc, blockNumber);
 await appendJsonl("data/deployment-integrity.jsonl", deploymentIntegrity);
@@ -95,6 +104,8 @@ let eligiblePairs = 0;
 let attemptedNotionals = 0;
 let successfulNotionals = 0;
 let failedNotionals = 0;
+let cycleCandidates = 0;
+let validCycles = 0;
 
 for (const record of records) {
   const tokens = strategyTokens(record);
@@ -175,6 +186,82 @@ for (const record of records) {
             independentArbitrage: false,
             reason: "Both legs reuse the same Aqua strategy; an independent external route is required before profit evaluation",
           });
+          if (access.directExecutable) {
+            try {
+              const pancakeFirst = await pancake.quote({
+                blockNumber,
+                tokenIn: anchor.address,
+                tokenOut: target.address,
+                amountIn,
+                excludedProtocols: ["AQUA"],
+              });
+              const aquaSecond = await quoteAquaStrategy(
+                rpc,
+                record,
+                target.address,
+                anchor.address,
+                pancakeFirst.amountOut,
+                config.walletAddress,
+                blockNumber,
+              );
+              const externalToAqua = evaluateQuoteCycle({
+                id: `pancake-to-aqua:${record.strategyHash}:${notionalUsd}:${blockNumber}`,
+                direction: "external-to-aqua",
+                settlementToken: anchor.address,
+                settlementDecimals: anchorDecimals,
+                firstLeg: pancakeFirst,
+                secondLeg: aquaSecond.leg,
+                maxInputUsd: config.maxInputUsd,
+                minNetProfitUsd: config.minNetProfitUsd,
+                minProfitBps: config.minProfitBps,
+              });
+              const pancakeSecond = await pancake.quote({
+                blockNumber,
+                tokenIn: target.address,
+                tokenOut: anchor.address,
+                amountIn: forward.leg.amountOut,
+                excludedProtocols: ["AQUA"],
+              });
+              const aquaToExternal = evaluateQuoteCycle({
+                id: `aqua-to-pancake:${record.strategyHash}:${notionalUsd}:${blockNumber}`,
+                direction: "aqua-to-external",
+                settlementToken: anchor.address,
+                settlementDecimals: anchorDecimals,
+                firstLeg: forward.leg,
+                secondLeg: pancakeSecond,
+                maxInputUsd: config.maxInputUsd,
+                minNetProfitUsd: config.minNetProfitUsd,
+                minProfitBps: config.minProfitBps,
+              });
+              for (const cycle of [externalToAqua, aquaToExternal]) {
+                cycleCandidates += 1;
+                if (cycle.valid) validCycles += 1;
+                await appendJsonl("data/cycle-candidates.jsonl", {
+                  ...cycle,
+                  strategyId: record.id,
+                  strategyHash: record.strategyHash,
+                  target,
+                  anchor,
+                  notionalUsd,
+                  candidateOnly: true,
+                  broadcastReady: false,
+                  requiredNextCheck: "build Aqua swap calldata, then run atomic two-leg execution simulation",
+                });
+              }
+            } catch (error) {
+              await appendJsonl("data/quote-errors.jsonl", {
+                timestamp: new Date().toISOString(),
+                blockNumber,
+                strategyId: record.id,
+                strategyHash: record.strategyHash,
+                target,
+                anchor,
+                notionalUsd,
+                stage: "pancake-independent-cycle",
+                error: errorMessage(error),
+              });
+            }
+          }
           successfulNotionals += 1;
         } catch (error) {
           failedNotionals += 1;
@@ -204,7 +291,9 @@ const summary: QuoteRunSummary = {
   attemptedNotionals,
   successfulNotionals,
   failedNotionals,
-  diagnosticOnly: true,
+  cycleCandidates,
+  validCycles,
+  candidateOnly: true,
   executionEnabled: false,
 };
 await appendJsonl("data/quote-runs.jsonl", summary);
