@@ -60,7 +60,7 @@ export interface StrategyRecord {
   app: Address;
   strategyHash: Hash;
   strategy: Hex;
-  deployment?: "legacy-bsc" | "production";
+  deployment?: "canonical";
   aqua?: Address;
   initialTokens?: Address[];
   initialAmounts?: bigint[];

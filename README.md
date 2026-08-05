@@ -2,7 +2,7 @@
 
 这是一个独立的、默认不可交易的 TypeScript/viem 项目。它用原始 BSC JSON-RPC 还原交易、发现 Aqua/SwapVM 策略、交叉读取状态、评估机会并以完全相同的 calldata 做 `eth_call`。核心路径不依赖 1inch API。
 
-当前监控范围为 5 个目标资产 `1INCH / QQQB / GOOGLon / TSLAon / NVDAon`，并常驻 `USDT / USDC` 两个报价锚点；同时监听 BSC 旧版与生产版 Aqua/SwapVM。每个新策略分别输出 `directExecutable`（钱包直接调用）与 `resolverExecutable`（已配置 1inch resolver 路由）判定。resolver 列表通过 `RESOLVER_ADDRESSES` 配置，门槛余额必须至少两个 RPC 返回一致才会判定为可执行。
+当前监控范围为 5 个目标资产 `1INCH / QQQB / GOOGLon / TSLAon / NVDAon`，并常驻 `USDT / USDC` 两个报价锚点。监控器只接受 1inch 官方仓库公布的 canonical Aqua `0x1111…a90a` 与 SwapVM `0x1111…c0de`，启动后会在同一安全区块由至少两个 RPC 校验运行时代码及固定 hash；其他地址不会被当成 Aqua。每个新策略分别输出 `directExecutable`（钱包直接调用）与 `resolverExecutable`（已配置 1inch resolver 路由）判定。resolver 列表通过 `RESOLVER_ADDRESSES` 配置，门槛余额必须至少两个 RPC 返回一致才会判定为可执行。
 
 ## 结论先行
 
@@ -17,6 +17,19 @@
 - 当前净利润机会：**不存在**。
 
 完整证据见 [历史交易分析](research/HISTORICAL_TX_ANALYSIS.md) 和 [复制可行性](research/REPLICATION_FEASIBILITY.md)。
+
+## 当前报价策略
+
+`pnpm quote:active` 会在一个已确认区块，对本地已发现的 active 策略按 `25 / 50 / 100 USDT(USDC)` 三档输入调用 canonical SwapVM，依次验证锚点→目标代币和目标代币→锚点两个方向。报价的 `origin` 必须经过门槛余额验证；若只能由 resolver 满足门槛，结果会明确标记 `accessPath=resolver`。
+
+这里的 Aqua 双向往返只用于检查深度、方向和价格曲线，固定标记为 `diagnosticOnly=true`、`independentArbitrage=false`。它不能算利润，因为两腿使用同一个 LP。可进入利润判断的闭环必须同时满足：
+
+- 恰好一腿来自 Aqua，另一腿来自明确排除 Aqua 流动性的独立外部路由；
+- 两腿固定在同一安全区块，且第二腿输入严格等于第一腿输出；
+- 两腿 calldata 均可执行，Gas 与协议费都有可验证的美元成本；
+- 输入不超过 100 美元，净利润至少 3 美元，毛收益率至少 100 bps。
+
+当前版本已接入 PancakeSwap Smart Router 的链上 V2/V3 池作为第一外部报价源。所有 Pancake `eth_call` 被强制锁到同一块，且至少两个独立 RPC 必须对区块哈希、输出、路由、calldata、Gas 与 BNB/USD 成本证据完全一致；路由证据不得包含 Aqua。它会生成 `cycle-candidates.jsonl`，但在两腿原子执行模拟完成前统一标记 `simulation=not-run`、`broadcastReady=false`，不会成为利润告警。
 
 ## 环境与安装
 
@@ -38,6 +51,12 @@ pnpm analyze:tx --tx 0xa07ded7478462dbd197b723d058158c00d52591e33734967fcf5ba23b
 # 连续监听；验收或巡检可加 --once --from-block latest
 pnpm monitor
 
+# 对已发现的 active 策略运行同块、三档、双向 Aqua 只读报价
+pnpm quote:active
+
+# 验证两个 RPC 对同块 25 USDT→1INCH Pancake 报价是否完全一致
+pnpm probe:pancake
+
 # 默认扫描 QQQB 策略创建至撤销区间，也可指定边界
 pnpm scan:historical
 pnpm scan:historical --from-block 113385825 --to-block 113385825
@@ -58,7 +77,11 @@ pnpm test
 
 - `raw/<tx>/`: 原始交易、receipt、block、日志、代码、trace 尝试、结构化分析；
 - `strategies.jsonl` / `historical-strategies.jsonl`: 策略生命周期、部署版本、资产符号和门槛代币；
+- `deployment-integrity.jsonl`: canonical Aqua/SwapVM 的同块代码大小、hash 与逐 RPC observation；
 - `execution-access.jsonl`: 钱包直连与 resolver 路由的多 RPC 可执行性快照；
+- `aqua-quote-grid.jsonl`: active 策略的三档双向 Aqua 诊断报价（明确不是独立套利）；
+- `cycle-candidates.jsonl`: Aqua/Pancake 独立闭环候选；原子模拟前禁止广播；
+- `quote-errors.jsonl` / `quote-runs.jsonl`: 不可报价原因与每轮汇总；
 - `opportunities.jsonl`: 候选、成本、深度、限制、模拟状态和失效原因；
 - `simulations.jsonl`: 完全相同 calldata 的逐 RPC 成功或 revert；
 - `checkpoint.json`: 已确认块高与块哈希，用于重组检测；
@@ -72,6 +95,8 @@ pnpm test
 - 不读取、不复制其他 LP 项目的 `.env`。
 
 架构和运行语义见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+生产连续监控需要服务器，但初期只需靠近低延迟双 RPC 的小型 Linux VPS，不需要自建 BSC 节点。当前 5 个确认块属于研究通道，真正竞速还需新增按新区块触发的快速通道与原子执行模拟。规格、上线门槛和监控指标见 [服务器策略](docs/DEPLOYMENT.md)。
 
 ## 权威参考
 

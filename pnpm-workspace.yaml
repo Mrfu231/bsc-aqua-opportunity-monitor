@@ -1,3 +1,7 @@
 packages: []
+ignoredOptionalDependencies:
+  - bufferutil
+  - utf-8-validate
 allowBuilds:
+  bigint-buffer: false
   esbuild: true

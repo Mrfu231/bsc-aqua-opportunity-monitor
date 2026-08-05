@@ -22,10 +22,12 @@ export interface TokenDefinition {
 }
 
 export interface AquaDeployment {
-  name: "legacy-bsc" | "production";
+  name: "canonical";
   aqua: Address;
   swapVm: Address;
-  orderEncoding: "program-only" | "tokens-and-program";
+  orderEncoding: "program-only";
+  aquaCodeHash: Hash;
+  swapVmCodeHash: Hash;
 }
 
 // The five targets are based on observed BSC Aqua Ship activity. Stablecoins
@@ -33,28 +35,24 @@ export interface AquaDeployment {
 export const TARGET_TOKENS = [
   { symbol: "1INCH", address: ADDRESSES.oneInch },
   { symbol: "QQQB", address: ADDRESSES.qqqb },
-  { symbol: "GOOGLon", address: "0x091fc7778e6932d4009b087b191d1ee3bac5729a" as Address },
-  { symbol: "TSLAon", address: "0x2494b603319d4d9f9715c9f4496d9e0364b59d93" as Address },
-  { symbol: "NVDAon", address: "0xa9ee28c80f960b889dfbd1902055218cba016f75" as Address },
+  { symbol: "GOOGLon", address: "0x091fc7778e6932d4009b087b191d1ee3bac5729a" },
+  { symbol: "TSLAon", address: "0x2494b603319d4d9f9715c9f4496d9e0364b59d93" },
+  { symbol: "NVDAon", address: "0xa9ee28c80f960b889dfbd1902055218cba016f75" },
 ] as const satisfies readonly TokenDefinition[];
 
 export const ANCHOR_TOKENS = [
   { symbol: "USDT", address: ADDRESSES.usdt },
-  { symbol: "USDC", address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" as Address },
+  { symbol: "USDC", address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" },
 ] as const satisfies readonly TokenDefinition[];
 
 export const AQUA_DEPLOYMENTS = [
   {
-    name: "legacy-bsc",
+    name: "canonical",
     aqua: ADDRESSES.aqua,
     swapVm: ADDRESSES.swapVm,
     orderEncoding: "program-only",
-  },
-  {
-    name: "production",
-    aqua: "0x499943e74fb0ce105688beee8ef2abec5d936d31" as Address,
-    swapVm: "0x8fdd04dbf6111437b44bbca99c28882434e0958f" as Address,
-    orderEncoding: "tokens-and-program",
+    aquaCodeHash: "0x720bc02d220db318164dc3bade86eec1f3655bdc00fc1174de7d816a95c341f8",
+    swapVmCodeHash: "0x1d0fee80375eefa84811dd8231b159e97e4925e3e7a35cd227eb0279d54d3754",
   },
 ] as const satisfies readonly AquaDeployment[];
 

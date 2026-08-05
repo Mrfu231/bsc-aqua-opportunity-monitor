@@ -13,7 +13,9 @@ const envSchema = z.object({
   START_BLOCK: z.coerce.bigint().default(113_385_825n),
   LOG_CHUNK_SIZE: z.coerce.bigint().min(1n).max(5000n).default(2000n),
   MAX_INPUT_USD: z.coerce.number().positive().default(100),
-  MIN_NET_PROFIT_USD: z.coerce.number().nonnegative().default(1),
+  MIN_NET_PROFIT_USD: z.coerce.number().nonnegative().default(3),
+  MIN_PROFIT_BPS: z.coerce.number().int().nonnegative().default(100),
+  QUOTE_NOTIONALS_USD: z.string().default("25,50,100"),
   MAX_GAS_GWEI: z.coerce.number().positive().default(3),
   STATE_MAX_AGE_BLOCKS: z.coerce.number().int().min(0).default(1),
   RESOLVER_ADDRESSES: z.string().default(DEFAULT_RESOLVERS.join(",")),
@@ -30,9 +32,22 @@ export interface Config {
   logChunkSize: bigint;
   maxInputUsd: number;
   minNetProfitUsd: number;
+  minProfitBps: number;
+  quoteNotionalsUsd: number[];
   maxGasGwei: number;
   stateMaxAgeBlocks: number;
   resolverAddresses: Address[];
+}
+
+function parseQuoteNotionals(value: string, maxInputUsd: number): number[] {
+  const notionals = [...new Set(value.split(",").map((item) => Number(item.trim())))];
+  if (notionals.length === 0 || notionals.some((item) => !Number.isFinite(item) || item <= 0)) {
+    throw new Error("QUOTE_NOTIONALS_USD must contain positive comma-separated numbers");
+  }
+  if (notionals.some((item) => item > maxInputUsd)) {
+    throw new Error("QUOTE_NOTIONALS_USD cannot exceed MAX_INPUT_USD");
+  }
+  return notionals.sort((left, right) => left - right);
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
@@ -56,6 +71,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     logChunkSize: env.LOG_CHUNK_SIZE,
     maxInputUsd: env.MAX_INPUT_USD,
     minNetProfitUsd: env.MIN_NET_PROFIT_USD,
+    minProfitBps: env.MIN_PROFIT_BPS,
+    quoteNotionalsUsd: parseQuoteNotionals(env.QUOTE_NOTIONALS_USD, env.MAX_INPUT_USD),
     maxGasGwei: env.MAX_GAS_GWEI,
     stateMaxAgeBlocks: env.STATE_MAX_AGE_BLOCKS,
     resolverAddresses: resolverValues.map((value) => getAddress(value)),
